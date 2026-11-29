@@ -8,7 +8,7 @@ import logging
 import socket
 import struct
 import threading
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pyads
 
@@ -17,7 +17,8 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import PlatformNotReady
 
 from .const import DATA_SETUP_DONE, DOMAIN
-from .plc_objects import PlcObject, find_objects, place, read_types
+from .discovery import Found, Reader, TypeTable, describe, find, read_types
+from .plc_objects import PlcObject, find_objects, place
 
 if TYPE_CHECKING:
     from .entity import AdsEntity
@@ -154,6 +155,26 @@ class AdsHub:
 
         place(objects, read_description)
         return objects
+
+    def discover_profiles(self) -> list[Found]:
+        """Find the devices the PLC program has, by profile (proof of concept)."""
+        with self._lock:
+            if self._closed:
+                raise pyads.ADSError(err_code=1864)
+            table = TypeTable(read_types(self._client))
+            symbols = [
+                (symbol.name, symbol.symbol_type)
+                for symbol in self._client.get_all_symbols()
+            ]
+
+        def read(name: str, plctype: Any) -> Any:
+            # Absent members are expected, so this does not log like read_by_name.
+            with self._lock:
+                if self._closed:
+                    raise pyads.ADSError(err_code=1864)
+                return self._client.read_by_name(name, plctype)
+
+        return describe(table, find(table, symbols), Reader(read))
 
     def call_method(
         self, path: str, method: str, inputs: bytes, return_size: int

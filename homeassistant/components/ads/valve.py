@@ -12,15 +12,19 @@ from homeassistant.components.valve import (
     ValveEntity,
     ValveEntityFeature,
 )
-from homeassistant.const import CONF_DEVICE_CLASS, CONF_NAME
+from homeassistant.const import CONF_DEVICE_CLASS, CONF_NAME, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import (
+    AddConfigEntryEntitiesCallback,
+    AddEntitiesCallback,
+)
 from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
 
 from .const import CONF_ADS_VAR
 from .entity import AdsEntity
-from .hub import AdsHub, async_wait_for_hub
+from .hub import AdsConfigEntry, AdsHub, async_wait_for_hub
+from .profiles import async_setup_profile_entities
 
 DEFAULT_NAME = "ADS valve"
 
@@ -49,6 +53,15 @@ async def async_setup_platform(
     entity = AdsValve(ads_hub, ads_var, name, device_class)
 
     async_add_entities([entity])
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: AdsConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Set up the valves of the devices found by profile."""
+    async_setup_profile_entities(hass, entry, async_add_entities, Platform.VALVE)
 
 
 class AdsValve(AdsEntity, ValveEntity):

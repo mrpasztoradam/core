@@ -28,8 +28,10 @@ from homeassistant.helpers.entity_platform import (
 from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
 
 from .const import CONF_ADS_VAR, CONF_INTERFACE, CONF_OBJECT, STATE_KEY_STATE
+from .discovery import CONF_KIND
 from .entity import AdsEntity
 from .hub import AdsConfigEntry, AdsHub, async_wait_for_hub
+from .profiles import create_profile_entity
 from .subentry import async_setup_subentry_entities
 
 CONF_ADS_VAR_BRIGHTNESS = "adsvar_brightness"
@@ -93,6 +95,8 @@ async def async_setup_entry(
     def _create(
         hub: AdsHub, component: Mapping[str, Any], kwargs: dict[str, Any]
     ) -> AdsEntity:
+        if CONF_KIND in component:
+            return create_profile_entity(hub, component, kwargs)
         if CONF_OBJECT in component:
             if component.get(CONF_INTERFACE) == "I_HA_RgbwLight":
                 return AdsObjectRgbwLight(hub, component[CONF_OBJECT], **kwargs)

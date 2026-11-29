@@ -30,10 +30,10 @@
   "config_subentries": {
     "device": {
       "abort": {
-        "objects_failed": "The objects could not be read from the PLC. See the log for details.",
+        "objects_failed": "The devices could not be read from the PLC. See the log for details.",
         "objects_not_loaded": "The ADS connection is not set up, so the PLC cannot be read.",
-        "objects_nothing_new": "All {found} objects of the PLC program were added before.",
-        "objects_successful": "Added {added} objects."
+        "objects_nothing_new": "All {found} devices of the PLC program were added before.",
+        "objects_successful": "Added {added} devices."
       },
       "entry_type": "Device",
       "error": {
@@ -62,15 +62,13 @@
         },
         "objects_select": {
           "data": {
-            "areas": "Put objects in their rooms",
-            "objects": "Objects"
+            "objects": "Devices"
           },
           "data_description": {
-            "areas": "Create the floors and rooms as areas and put each object in its room.",
-            "objects": "Floor · room · name, from the views the object is declared in and its `ha.name` attribute."
+            "objects": "Floor · room · name · type. An I_HA_* adapter that duplicates a TF8040 object is unticked."
           },
-          "description": "The PLC program has {found} objects for Home Assistant ({interfaces}), {new} of them not added yet. Each becomes a device whose state follows the object and whose commands call its methods.",
-          "title": "Objects in the PLC program"
+          "description": "The PLC program has {found} devices Home Assistant knows ({interfaces}), {new} of them not added yet. Each is matched by its type: TF8040 objects are commanded through their own manual inputs, I_HA_* objects through their methods. Their rooms are suggested as areas.",
+          "title": "Devices in the PLC program"
         },
         "switch": {
           "data": {
@@ -87,7 +85,7 @@
         "user": {
           "description": "Discover the objects the PLC program defines for Home Assistant, or add a single entity.",
           "menu_options": {
-            "objects": "Discover objects",
+            "objects": "Discover from the PLC",
             "switch": "Switch"
           },
           "title": "Add device"

@@ -42,8 +42,12 @@ def async_setup_subentry_entities(
     async_add_entities: AddConfigEntryEntitiesCallback,
     platform: Platform,
     factory: EntityFactory,
+    include: Callable[[Mapping[str, Any]], bool] | None = None,
 ) -> None:
-    """Add the platform's entities of the entry's devices, now and when added."""
+    """Add the platform's entities of the entry's devices, now and when added.
+
+    include picks the components this factory builds, when several do.
+    """
     hub = entry.runtime_data
     hub_device = dr.async_get(hass).async_get_device_by_identifier(
         (DOMAIN, entry.entry_id), entry.entry_id
@@ -84,6 +88,7 @@ def async_setup_subentry_entities(
                 )
                 for component_id, component in subentry.data[CONF_COMPONENTS].items()
                 if component[CONF_PLATFORM] == platform
+                and (include is None or include(component))
             ]
             if entities:
                 async_add_entities(entities, config_subentry_id=subentry_id)

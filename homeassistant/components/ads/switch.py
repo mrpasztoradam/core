@@ -32,8 +32,10 @@ from .const import (
     STATE_KEY_STATE,
     SUBENTRY_TYPE_DEVICE,
 )
+from .discovery import CONF_KIND
 from .entity import AdsEntity
 from .hub import AdsConfigEntry, async_wait_for_hub
+from .profiles import async_setup_profile_entities
 
 DEFAULT_NAME = "ADS Switch"
 
@@ -99,6 +101,7 @@ async def async_setup_entry(
                 )
                 for component_id, component in subentry.data[CONF_COMPONENTS].items()
                 if component[CONF_PLATFORM] == Platform.SWITCH
+                and CONF_KIND not in component
             ]
             if switches:
                 async_add_entities(switches, config_subentry_id=subentry_id)
@@ -117,6 +120,7 @@ async def async_setup_entry(
             hass, SIGNAL_CONFIG_ENTRY_CHANGED, _async_entry_changed
         )
     )
+    async_setup_profile_entities(hass, entry, async_add_entities, Platform.SWITCH)
 
 
 class AdsSwitch(AdsEntity, SwitchEntity):
