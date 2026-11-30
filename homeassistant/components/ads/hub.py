@@ -8,7 +8,7 @@ import logging
 import socket
 import struct
 import threading
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pyads
 
@@ -17,6 +17,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import PlatformNotReady
 
 from .const import DATA_SETUP_DONE, DOMAIN
+from .tf8040 import Light, describe, find_lights, read_types
 
 if TYPE_CHECKING:
     from .entity import AdsEntity
@@ -131,6 +132,28 @@ class AdsHub:
                 raise pyads.ADSError(err_code=1864)
             # Unlike most pyads calls, this raises on a closed port.
             return self._client.get_symbol(name).symbol_type
+
+    def discover_lights(self) -> list[Light]:
+        """Find the TF8040 light actuators of the PLC program."""
+        with self._lock:
+            if self._closed:
+                raise pyads.ADSError(err_code=1864)
+            types = read_types(self._client)
+            symbols = [
+                (symbol.name, symbol.symbol_type)
+                for symbol in self._client.get_all_symbols()
+            ]
+        lights = find_lights(types, symbols)
+
+        def read(name: str, plctype: Any) -> Any:
+            # Absent members are expected, so this does not log like read_by_name.
+            with self._lock:
+                if self._closed:
+                    raise pyads.ADSError(err_code=1864)
+                return self._client.read_by_name(name, plctype)
+
+        describe(lights, read)
+        return lights
 
     def read_device_info(self) -> tuple[str, str] | None:
         """Return the device name and version, or None if it does not answer."""

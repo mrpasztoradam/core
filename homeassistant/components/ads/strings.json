@@ -29,6 +29,13 @@
   },
   "config_subentries": {
     "device": {
+      "abort": {
+        "discover_failed": "The PLC program could not be read. See the log for details.",
+        "discover_not_loaded": "The ADS connection is not set up, so the PLC cannot be read.",
+        "discover_nothing_new": "All {found} lights of the PLC program were added before.",
+        "discover_successful": "Added {added} lights.",
+        "discovered_not_reconfigurable": "This device was discovered from the PLC program and follows it; there is nothing to reconfigure."
+      },
       "entry_type": "Device",
       "error": {
         "unknown": "[%key:common::config_flow::error::unknown%]",
@@ -54,6 +61,16 @@
           "description": "`{adsvar}` is of type `{type}`, which could not be confirmed as a `BOOL`. Save it anyway if the type is an alias of `BOOL`.",
           "title": "[%key:component::ads::config_subentries::device::step::confirm_not_loaded::title%]"
         },
+        "discover_select": {
+          "data": {
+            "lights": "Lights"
+          },
+          "data_description": {
+            "lights": "Floor · room · name · actuator type."
+          },
+          "description": "The PLC program has {found} TF8040 light actuators, {new} of them not added yet. Each becomes a light device; its room is suggested as the area.",
+          "title": "Lights in the PLC program"
+        },
         "switch": {
           "data": {
             "adsvar": "PLC variable",
@@ -69,6 +86,7 @@
         "user": {
           "description": "Choose the kind of entity the device has.",
           "menu_options": {
+            "discover": "Discover lights from the PLC",
             "switch": "Switch"
           },
           "title": "Add device"

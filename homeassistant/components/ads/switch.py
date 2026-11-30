@@ -28,12 +28,15 @@ from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
 from .const import (
     CONF_ADS_VAR,
     CONF_COMPONENTS,
+    CONF_KIND,
     DOMAIN,
     STATE_KEY_STATE,
     SUBENTRY_TYPE_DEVICE,
 )
-from .entity import AdsEntity
+from .entity import AdsEntity, AdsObjectEntity
 from .hub import AdsConfigEntry, async_wait_for_hub
+from .subentry import async_setup_subentry_entities
+from .tf8040 import KIND_MANUAL_OVERRIDE
 
 DEFAULT_NAME = "ADS Switch"
 
@@ -99,6 +102,7 @@ async def async_setup_entry(
                 )
                 for component_id, component in subentry.data[CONF_COMPONENTS].items()
                 if component[CONF_PLATFORM] == Platform.SWITCH
+                and CONF_KIND not in component
             ]
             if switches:
                 async_add_entities(switches, config_subentry_id=subentry_id)
@@ -116,6 +120,14 @@ async def async_setup_entry(
         async_dispatcher_connect(
             hass, SIGNAL_CONFIG_ENTRY_CHANGED, _async_entry_changed
         )
+    )
+    async_setup_subentry_entities(
+        hass,
+        entry,
+        async_add_entities,
+        Platform.SWITCH,
+        lambda hub, component, kwargs: AdsManualOverride(hub, component, **kwargs),
+        include=lambda component: component.get(CONF_KIND) == KIND_MANUAL_OVERRIDE,
     )
 
 
@@ -142,3 +154,34 @@ class AdsSwitch(AdsEntity, SwitchEntity):
     def turn_off(self, **kwargs: Any) -> None:
         """Turn the switch off."""
         self._ads_hub.write_by_name(self._ads_var, False, pyads.PLCTYPE_BOOL)
+
+
+class AdsManualOverride(AdsObjectEntity, SwitchEntity):
+    """The manual-remote priority of a TF8040 object (BACnet priority 8).
+
+    On while Home Assistant holds the object's value; turning it off releases
+    the object to its automatic control. Turning it on holds the present value.
+    """
+
+    ROLES = {
+        STATE_KEY_STATE: ("bEnManualRm", pyads.PLCTYPE_BOOL),
+        "value": ("fPresentValue", pyads.PLCTYPE_REAL),
+    }
+
+    @property
+    @override
+    def is_on(self) -> bool | None:
+        """Return whether Home Assistant holds the object."""
+        return self._value()
+
+    @override
+    def turn_on(self, **kwargs: Any) -> None:
+        """Hold the present value."""
+        if (value := self._value("value")) is not None:
+            self._write("fValManualRm", value, pyads.PLCTYPE_REAL)
+        self._write("bEnManualRm", True, pyads.PLCTYPE_BOOL)
+
+    @override
+    def turn_off(self, **kwargs: Any) -> None:
+        """Release the object to its automatic control."""
+        self._write("bEnManualRm", False, pyads.PLCTYPE_BOOL)

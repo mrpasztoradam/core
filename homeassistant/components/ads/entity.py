@@ -2,18 +2,24 @@
 
 import asyncio
 from asyncio import timeout
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 import logging
-from typing import Any, override
+from typing import Any, ClassVar, override
 
+import pyads
+
+from homeassistant.const import EntityCategory
 from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 
-from .const import STATE_KEY_STATE
+from .const import CONF_AVAILABILITY, CONF_OBJECT, STATE_KEY_STATE
 from .hub import AdsHub
 
 _LOGGER = logging.getLogger(__name__)
+
+STATE_KEY_OBJECT_STATE = "object_state"
+OBJECT_STATE_OPERATION = 26  # E_BA_ObjectState: the object is in operation
 
 
 class AdsEntity(Entity):
@@ -29,6 +35,8 @@ class AdsEntity(Entity):
         *,
         unique_id: str | None = None,
         device_info: DeviceInfo | None = None,
+        entity_name: str | None = None,
+        entity_category: EntityCategory | None = None,
     ) -> None:
         """Initialize the entity.
 
@@ -53,8 +61,10 @@ class AdsEntity(Entity):
         else:
             self._attr_unique_id = unique_id
             self._attr_has_entity_name = True
-            self._attr_name = None
+            # None names the entity after its device.
+            self._attr_name = entity_name
             self._attr_device_info = device_info
+            self._attr_entity_category = entity_category
         ads_hub.register_device(self)
         # Also runs when the entity platform refuses to add this entity, so a
         # rejected one is not left behind on the hub.
@@ -216,3 +226,54 @@ class AdsEntity(Entity):
         # out the same numbers again on the new one.
         self._notification_handles.clear()
         ads_hub.register_device(self)
+
+
+class AdsObjectEntity(AdsEntity):
+    """An entity following members of one PLC object found by discovery.
+
+    The object's eState says whether it is in operation (26). A dormant object
+    accepts writes and ignores them, so the entity is unavailable then.
+    """
+
+    # Role to (member relative to the object, PLC type). "state" decides
+    # availability, as in every ADS entity.
+    ROLES: ClassVar[dict[str, tuple[str, Any]]] = {}
+
+    def __init__(
+        self, ads_hub: AdsHub, component: Mapping[str, Any], **entity_kwargs: Any
+    ) -> None:
+        """Initialize from a discovered component."""
+        self._object: str = component[CONF_OBJECT]
+        super().__init__(ads_hub, "", self._object, **entity_kwargs)
+        self._availability: str | None = component.get(CONF_AVAILABILITY)
+        for role in self.ROLES:
+            if role != STATE_KEY_STATE:
+                self._state_dict[role] = None
+        self._state_dict[STATE_KEY_OBJECT_STATE] = None
+
+    def _value(self, role: str = STATE_KEY_STATE) -> Any:
+        return self._state_dict[role]
+
+    @override
+    async def async_subscribe(self) -> None:
+        """Follow the object's members and whether it is in operation."""
+        for role, (member, plctype) in self.ROLES.items():
+            await self.async_initialize_device(
+                f"{self._object}.{member}", plctype, role
+            )
+        if self._availability:
+            await self.async_initialize_device(
+                self._availability, pyads.PLCTYPE_USINT, STATE_KEY_OBJECT_STATE
+            )
+
+    @property
+    @override
+    def available(self) -> bool:
+        """Return whether the value is known and the object is in operation."""
+        return super().available and (
+            self._availability is None
+            or self._state_dict[STATE_KEY_OBJECT_STATE] == OBJECT_STATE_OPERATION
+        )
+
+    def _write(self, member: str, value: Any, plctype: Any) -> None:
+        self._ads_hub.write_by_name(f"{self._object}.{member}", value, plctype)

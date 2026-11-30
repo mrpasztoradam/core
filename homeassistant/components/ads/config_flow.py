@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from functools import partial
 import logging
+from types import MappingProxyType
 from typing import Any, override
 from uuid import uuid4
 
@@ -15,6 +16,7 @@ from homeassistant.config_entries import (
     ConfigEntryState,
     ConfigFlow,
     ConfigFlowResult,
+    ConfigSubentry,
     ConfigSubentryFlow,
     SubentryFlowResult,
 )
@@ -27,12 +29,19 @@ from homeassistant.const import (
     Platform,
 )
 from homeassistant.core import callback
-from homeassistant.helpers.selector import TextSelector
+from homeassistant.helpers.selector import (
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+    TextSelector,
+)
 
 from .const import (
     BOOL_SYMBOL_TYPES,
     CONF_ADS_VAR,
     CONF_COMPONENTS,
+    CONF_OBJECT,
     DEFAULT_PORT,
     DOMAIN,
     ELEMENTARY_SYMBOL_TYPES,
@@ -40,6 +49,7 @@ from .const import (
     SUBENTRY_TYPE_DEVICE,
 )
 from .hub import AdsConfigEntry, check_reachable
+from .tf8040 import Light, subentry_data
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -233,6 +243,7 @@ class AdsDeviceSubentryFlow(ConfigSubentryFlow):
 
     _name: str
     _component_id: str
+    _lights: list[Light]
     _component: dict[str, Any]
     # Shown by the step that asks to save the variable unchecked.
     _confirm_placeholders: dict[str, str]
@@ -242,13 +253,98 @@ class AdsDeviceSubentryFlow(ConfigSubentryFlow):
     ) -> SubentryFlowResult:
         """Ask what kind of entity the device has."""
         self._component_id = uuid4().hex
-        return self.async_show_menu(step_id="user", menu_options=SUBENTRY_PLATFORMS)
+        return self.async_show_menu(
+            step_id="user", menu_options=["discover", *SUBENTRY_PLATFORMS]
+        )
+
+    async def async_step_discover(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Find the TF8040 light actuators of the PLC program."""
+        entry: AdsConfigEntry = self._get_entry()
+        if entry.state is not ConfigEntryState.LOADED:
+            return self.async_abort(reason="discover_not_loaded")
+        try:
+            self._lights = await self.hass.async_add_executor_job(
+                entry.runtime_data.discover_lights
+            )
+        except pyads.ADSError, OSError, RuntimeError:
+            _LOGGER.exception("Reading the PLC program failed")
+            return self.async_abort(reason="discover_failed")
+        return await self.async_step_discover_select()
+
+    async def async_step_discover_select(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Choose which lights to add; their rooms are suggested as areas."""
+        entry = self._get_entry()
+        known = {subentry.unique_id for subentry in entry.subentries.values()}
+        new = [light for light in self._lights if f"obj:{light.path}" not in known]
+        if not new:
+            return self.async_abort(
+                reason="discover_nothing_new",
+                description_placeholders={"found": str(len(self._lights))},
+            )
+        if user_input is not None:
+            chosen = [light for light in new if light.path in user_input["lights"]]
+            for light in chosen:
+                self.hass.config_entries.async_add_subentry(
+                    entry,
+                    ConfigSubentry(
+                        subentry_type=SUBENTRY_TYPE_DEVICE,
+                        title=light.name,
+                        data=MappingProxyType(subentry_data(light)),
+                        unique_id=f"obj:{light.path}",
+                    ),
+                )
+            return self.async_abort(
+                reason="discover_successful",
+                description_placeholders={"added": str(len(chosen))},
+            )
+        return self.async_show_form(
+            step_id="discover_select",
+            data_schema=probatio.Schema(
+                {
+                    probatio.Required(
+                        "lights", default=[light.path for light in new]
+                    ): SelectSelector(
+                        SelectSelectorConfig(
+                            options=[
+                                SelectOptionDict(
+                                    value=light.path,
+                                    label=" · ".join(
+                                        part
+                                        for part in (
+                                            light.group,
+                                            light.area,
+                                            light.name,
+                                            light.fb_type.rsplit(".", 1)[-1],
+                                        )
+                                        if part
+                                    ),
+                                )
+                                for light in new
+                            ],
+                            multiple=True,
+                            mode=SelectSelectorMode.LIST,
+                        )
+                    ),
+                }
+            ),
+            description_placeholders={
+                "found": str(len(self._lights)),
+                "new": str(len(new)),
+            },
+        )
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
         """Change the device's entity."""
         subentry = self._get_reconfigure_subentry()
+        if CONF_OBJECT in subentry.data:
+            # A discovered device follows the PLC program; nothing to change.
+            return self.async_abort(reason="discovered_not_reconfigurable")
         # Every device has a single entity so far.
         self._component_id, component = next(
             iter(subentry.data[CONF_COMPONENTS].items())
